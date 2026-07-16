@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import {
   useAccount,
   useConnect,
@@ -7,6 +7,7 @@ import {
   useWriteContract,
   useWaitForTransactionReceipt,
 } from "wagmi";
+import { useQueryClient } from "@tanstack/react-query";
 import { sepolia } from "wagmi/chains";
 import { INVENTORY_ADDRESS, INVENTORY_ABI } from "./contract";
 
@@ -36,6 +37,11 @@ export function App() {
 
   const wrongNetwork = isConnected && chainId !== sepolia.id;
 
+  // Prefer the wallet-specific MetaMask connector (discovered via EIP-6963);
+  // fall back to the generic injected connector if MetaMask isn't announced.
+  const metamask =
+    connectors.find((c) => c.id === "io.metamask" || c.name === "MetaMask") ?? connectors[0];
+
   return (
     <>
       <header className="topbar">
@@ -58,16 +64,15 @@ export function App() {
             </button>
           </div>
         ) : (
-          connectors.map((c) => (
+          metamask && (
             <button
-              key={c.uid}
               className="btn btn--accent"
-              onClick={() => connect({ connector: c })}
+              onClick={() => connect({ connector: metamask })}
               disabled={connecting}
             >
-              Connect {c.name}
+              Connect MetaMask
             </button>
-          ))
+          )
         )}
       </header>
 
@@ -101,7 +106,7 @@ function Stats({ address }: { address?: string }) {
   const { data: count } = useReadContract({
     address: INVENTORY_ADDRESS,
     abi: INVENTORY_ABI,
-    functionName: "item_count",
+    functionName: "active_count",
   });
 
   return (
@@ -109,7 +114,7 @@ function Stats({ address }: { address?: string }) {
       <div className="stat-card">
         <div className="stat-card__icon">📦</div>
         <div>
-          <div className="stat-card__label">Total Items</div>
+          <div className="stat-card__label">Active Items</div>
           <div className="stat-card__value">{count ? Number(count) : 0}</div>
         </div>
       </div>
@@ -134,6 +139,7 @@ function Stats({ address }: { address?: string }) {
 }
 
 function AddItemForm() {
+  const qc = useQueryClient();
   const [name, setName] = useState("");
   const [sku, setSku] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -141,6 +147,17 @@ function AddItemForm() {
 
   const { writeContract, data: hash, isPending, error } = useWriteContract();
   const { isLoading: confirming, isSuccess } = useWaitForTransactionReceipt({ hash });
+
+  // When the add confirms, refresh all on-chain reads and clear the form.
+  useEffect(() => {
+    if (isSuccess) {
+      qc.invalidateQueries();
+      setName("");
+      setSku("");
+      setQuantity("");
+      setPrice("");
+    }
+  }, [isSuccess, qc]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -181,7 +198,7 @@ function AddItemForm() {
       <button className="btn btn--primary" style={{ marginTop: 16 }} type="submit" disabled={isPending || confirming}>
         {isPending ? "Confirm in wallet…" : confirming ? "Adding…" : "Add item"}
       </button>
-      {isSuccess && <div className="notice notice--ok">✅ Item added — it will appear below.</div>}
+      {isSuccess && <div className="notice notice--ok">✅ Item added — it appears in the table below.</div>}
       {error && (
         <div className="notice notice--err">
           {(error as { shortMessage?: string }).shortMessage ?? error.message}
@@ -192,27 +209,52 @@ function AddItemForm() {
 }
 
 function ItemList() {
-  const { data: count } = useReadContract({
+  const { data: total } = useReadContract({
     address: INVENTORY_ADDRESS,
     abi: INVENTORY_ABI,
     functionName: "item_count",
   });
+  const { data: active } = useReadContract({
+    address: INVENTORY_ADDRESS,
+    abi: INVENTORY_ABI,
+    functionName: "active_count",
+  });
 
-  const total = count ? Number(count) : 0;
+  const everCreated = total ? Number(total) : 0;
+  const activeCount = active ? Number(active) : 0;
 
   return (
     <div className="card">
-      <h2 className="card__title">Items ({total})</h2>
-      {total === 0 && <p className="muted">No items yet. Add your first one above.</p>}
-      {Array.from({ length: total }, (_, id) => (
-        <ItemRow key={id} id={id} />
-      ))}
+      <h2 className="card__title">Items ({activeCount})</h2>
+      {activeCount === 0 && <p className="muted">No active items. Add your first one above.</p>}
+      {activeCount > 0 && (
+        <div className="table-wrap">
+          <table className="items-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Item</th>
+                <th>SKU</th>
+                <th>Qty</th>
+                <th>Price</th>
+                <th className="col-actions">Update / Remove</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: everCreated }, (_, id) => (
+                <ItemRow key={id} id={id} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
 function ItemRow({ id }: { id: number }) {
-  const { data, refetch } = useReadContract({
+  const qc = useQueryClient();
+  const { data } = useReadContract({
     address: INVENTORY_ADDRESS,
     abi: INVENTORY_ABI,
     functionName: "items",
@@ -222,18 +264,23 @@ function ItemRow({ id }: { id: number }) {
   const [quantity, setQuantity] = useState("");
   const [price, setPrice] = useState("");
 
-  const { writeContract, data: hash, isPending } = useWriteContract();
-  const { isLoading: confirming, isSuccess } = useWaitForTransactionReceipt({ hash });
+  const { writeContract: writeUpdate, data: uHash, isPending: uPending } = useWriteContract();
+  const { isLoading: uConfirming, isSuccess: uDone } = useWaitForTransactionReceipt({ hash: uHash });
 
-  // Refresh this row once an update confirms.
-  if (isSuccess) refetch();
+  const { writeContract: writeDelete, data: dHash, isPending: dPending } = useWriteContract();
+  const { isLoading: dConfirming, isSuccess: dDone } = useWaitForTransactionReceipt({ hash: dHash });
+
+  // Refresh all reads once an update or removal confirms.
+  useEffect(() => {
+    if (uDone || dDone) qc.invalidateQueries();
+  }, [uDone, dDone, qc]);
 
   if (!data) return null;
-  const item = data as { name: string; sku: string; quantity: bigint; price: bigint };
+  const item = data as { name: string; sku: string; quantity: bigint; price: bigint; active: boolean };
+  if (!item.active) return null; // soft-deleted items are hidden
 
-  function handleUpdate(e: FormEvent) {
-    e.preventDefault();
-    writeContract({
+  function handleUpdate() {
+    writeUpdate({
       address: INVENTORY_ADDRESS,
       abi: INVENTORY_ABI,
       functionName: "update_item",
@@ -245,24 +292,57 @@ function ItemRow({ id }: { id: number }) {
     });
   }
 
+  function handleDelete() {
+    if (!window.confirm(`Remove item #${id} "${item.name}"? This can't be undone on-chain.`)) return;
+    writeDelete({
+      address: INVENTORY_ADDRESS,
+      abi: INVENTORY_ABI,
+      functionName: "remove_item",
+      args: [BigInt(id)],
+    });
+  }
+
+  const busy = uPending || uConfirming || dPending || dConfirming;
+
   return (
-    <div className="item">
-      <div className="item__head">
+    <tr>
+      <td>
         <span className="item__id">#{id}</span>
-        <span className="item__name">{item.name}</span>
-        <span className="item__sku">SKU: {item.sku}</span>
-      </div>
-      <div className="item__meta">
-        Qty: <b>{item.quantity.toString()}</b> · Price: <b>{formatPrice(item.price)}</b>{" "}
-        <span className="muted">({item.price.toString()} cents on-chain)</span>
-      </div>
-      <form className="item__form" onSubmit={handleUpdate}>
-        <input type="number" min="0" placeholder={`Qty (${item.quantity})`} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-        <input type="number" min="0" step="0.01" placeholder={`₱ (${formatPrice(item.price)})`} value={price} onChange={(e) => setPrice(e.target.value)} />
-        <button className="btn btn--sm btn--accent" type="submit" disabled={isPending || confirming}>
-          {isPending ? "Confirm…" : confirming ? "Updating…" : "Update"}
-        </button>
-      </form>
-    </div>
+      </td>
+      <td className="cell-name">{item.name}</td>
+      <td className="muted">{item.sku}</td>
+      <td>
+        <b>{item.quantity.toString()}</b>
+      </td>
+      <td className="cell-price">
+        <b>{formatPrice(item.price)}</b>
+        <div className="cents">{item.price.toString()} cents on-chain</div>
+      </td>
+      <td className="col-actions">
+        <div className="row-actions">
+          <input
+            type="number"
+            min="0"
+            placeholder={`Qty (${item.quantity})`}
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+          />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder={`₱ (${formatPrice(item.price)})`}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+          />
+          <button className="btn btn--sm btn--accent" onClick={handleUpdate} disabled={busy}>
+            {uPending ? "Confirm…" : uConfirming ? "Updating…" : "Update"}
+          </button>
+          <button className="btn btn--sm btn--danger" onClick={handleDelete} disabled={busy}>
+            {dPending ? "Confirm…" : dConfirming ? "Removing…" : "Delete"}
+          </button>
+        </div>
+      </td>
+    </tr>
   );
 }

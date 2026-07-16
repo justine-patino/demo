@@ -71,7 +71,8 @@ address, wrong network, or no test ETH.
 - **Anyone can write** — no owner/permission checks. A production catalog would restrict
   who can add/update.
 - **Price is a raw integer** — no currency formatting or decimals.
-- **No delete** — items can be updated but not removed.
+- **Soft delete only** — `remove_item` flags an item inactive (the UI hides it);
+  blockchain history is permanent, so data is never truly erased.
 - **Public RPC** — fine for a demo; a real app would use its own RPC provider key.
 
 These are all deliberate to keep this a *very simple* first project. You now have the full

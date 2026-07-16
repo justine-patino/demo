@@ -216,24 +216,50 @@ input:focus {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
+.btn--danger {
+  background: #fff;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+.btn--danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-/* ---- Items ---- */
-.item {
-  border-top: 1px solid var(--border);
-  padding: 16px 0;
+/* ---- Items table ---- */
+.table-wrap {
+  overflow-x: auto;
 }
-.item:first-of-type {
-  border-top: none;
+.items-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
 }
-.item__head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
+.items-table th {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+  padding: 8px 12px;
+  border-bottom: 2px solid var(--border);
+  white-space: nowrap;
+}
+.items-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.items-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.items-table tbody tr:hover {
+  background: #f7fbfe;
 }
 .item__id {
   background: var(--bg);
@@ -242,32 +268,37 @@ input:focus {
   padding: 2px 8px;
   font-size: 12px;
   font-weight: 700;
+  white-space: nowrap;
 }
-.item__name {
+.cell-name {
   font-weight: 700;
   color: var(--navy-900);
 }
-.item__sku {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-.item__meta {
-  color: var(--text);
-  font-size: 14px;
-  margin-top: 4px;
-}
-.item__meta b {
+.cell-price b {
   color: var(--navy-800);
 }
-.item__form {
-  margin-top: 10px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.cell-price .cents {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
 }
-.item__form input {
-  width: 130px;
+.col-actions {
+  text-align: right;
+}
+.row-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.row-actions input {
+  width: 96px;
+  padding: 7px 9px;
+  flex-shrink: 0;
+}
+.row-actions .btn {
+  flex-shrink: 0;
 }
 
 /* ---- Notices ---- */
