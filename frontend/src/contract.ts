@@ -7,7 +7,7 @@
 //    The old address points at the previous contract (no delete) and won't match
 //    this ABI.
 // ---------------------------------------------------------------------------
-export const INVENTORY_ADDRESS = "0x29ddcE1917903Df5052071Ec21A34a74F17Fd786" as const;
+export const INVENTORY_ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS as `0x${string}`;
 
 // This ABI matches contracts/inventory_catalog.vy. If you change the contract,
 // recompile in Remix and replace this array with the ABI from the Compile tab.
